@@ -1,0 +1,19 @@
+# worker/requirements.txt
+--extra-index-url https://download.pytorch.org/whl/cpu
+
+# PyTorch CPU
+torch==2.5.1+cpu
+torchaudio==2.5.1+cpu
+
+# audio / AI
+demucs==4.0.1
+stable-ts
+soundfile       
+
+# napisy
+pysubs2>=1.7   
+
+# API
+fastapi
+uvicorn[standard]
+python-multipart 

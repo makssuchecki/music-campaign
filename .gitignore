@@ -1,0 +1,7 @@
+.env
+bg/*
+!bg/.gitkeep
+samples/*
+!samples/.gitkeep
+fonts/*.ttf
+__pycache__/
