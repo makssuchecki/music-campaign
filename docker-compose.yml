@@ -16,10 +16,18 @@ services:
 
   worker:
     build: ./worker
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
     volumes:
       - ./fonts:/fonts:ro
       - ./bg:/bg:ro
+      - ./samples:/samples:ro
+      - ./scripts:/scripts:ro
+      - ./output:/output
     ports: ["8001:8000"]
+    depends_on:
+      postgres:
+        condition: service_healthy
   n8n:
     image: n8nio/n8n
     ports: ["5678:5678"]

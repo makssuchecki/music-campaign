@@ -5,3 +5,4 @@ samples/*
 !samples/.gitkeep
 fonts/*.ttf
 __pycache__/
+output/
