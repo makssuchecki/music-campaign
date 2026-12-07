@@ -1,0 +1,421 @@
+{
+  "name": "My workflow",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -272,
+        -32
+      ],
+      "id": "a30eed9e-f901-410c-888f-b3277dd6091c",
+      "name": "Start"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "005785fe-c100-46c6-81e8-7a5074d1145d",
+              "name": "song_id",
+              "value": 1,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        -48,
+        -32
+      ],
+      "id": "eed10856-24ec-47e9-b7a8-60ccb477d393",
+      "name": "Song ID"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id, title, artist, mood, lyrics, audio_path, vocals_path\nFROM songs WHERE id = $1;",
+        "options": {
+          "queryReplacement": "={{ $json.song_id }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        176,
+        -32
+      ],
+      "id": "2257478d-d047-4bec-b4bb-03d4b57d328c",
+      "name": "Get song",
+      "credentials": {
+        "postgres": {
+          "id": "wV95Gt5HtbpNQKRH",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO posts (song_id, status) VALUES ($1, 'draft') RETURNING id;",
+        "options": {
+          "queryReplacement": "={{ $json.id }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        400,
+        -32
+      ],
+      "id": "4f9a7765-2ff2-477d-9c63-b014862f6aa6",
+      "name": "Create post",
+      "credentials": {
+        "postgres": {
+          "id": "wV95Gt5HtbpNQKRH",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT c.id, c.filename\nFROM clips c JOIN songs s ON s.id = $1\nWHERE c.mood && s.mood\nORDER BY c.times_used, random()\nLIMIT 1;",
+        "options": {
+          "queryReplacement": "={{ $('Get song').item.json.id }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        624,
+        -32
+      ],
+      "id": "5bb4b0ed-56e9-479b-abac-842596aef40f",
+      "name": "Pick clip",
+      "credentials": {
+        "postgres": {
+          "id": "wV95Gt5HtbpNQKRH",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://worker:8000/render",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  post_id: $('Create post').item.json.id,\n  audio_path: $('Get song').item.json.audio_path,\n  vocals_path: $('Get song').item.json.vocals_path,\n  lyrics: $('Get song').item.json.lyrics,\n  clip: $('Pick clip').item.json.filename,\n  styles: $('Style & caption').item.json.output.styles\n}) }}",
+        "options": {
+          "timeout": 900000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1232,
+        -32
+      ],
+      "id": "a468857e-3f56-4596-a926-4954c081300b",
+      "name": "Render"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH p AS (\n  UPDATE posts\n  SET clip_id = $2,\n      align_method = $3,\n      align_confidence = NULLIF($4::text, '')::real,\n      caption = $5,\n      hashtags = ARRAY(SELECT jsonb_array_elements_text($6::jsonb)),\n      styles = $7::jsonb,\n      status = 'pending_approval'\n  WHERE id = $1\n  RETURNING clip_id\n)\nUPDATE clips SET times_used = times_used + 1, last_used = now()\nWHERE id = (SELECT clip_id FROM p)\nRETURNING id;",
+        "options": {
+          "queryReplacement": "={{ [\n  $('Create post').item.json.id,\n  $('Pick clip').item.json.id,\n  $json.align_method,\n  $json.align_confidence,\n  $('Style & caption').item.json.output.caption,\n  JSON.stringify($('Style & caption').item.json.output.hashtags),\n  JSON.stringify($('Style & caption').item.json.output.styles)\n] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        1456,
+        -32
+      ],
+      "id": "25ff9df1-80ca-42bc-8403-b7d1a0543b0b",
+      "name": "Save result",
+      "credentials": {
+        "postgres": {
+          "id": "wV95Gt5HtbpNQKRH",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        736,
+        176
+      ],
+      "id": "1c3612ec-28ba-443a-967f-194b58e69e06",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "16ZioLbFQjbT327Q",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You style lyric subtitles for a vertical music video (YouTube Shorts) and write the post caption.\n\nSong: \"{{ $('Get song').item.json.title }}\" by {{ $('Get song').item.json.artist }}\nMood: {{ $('Get song').item.json.mood.join(', ') }}\n\nLyric lines (index: text):\n{{ $('Get song').item.json.lyrics.split('\\n').map(l => l.trim()).filter(Boolean).map((l, i) => i + ': ' + l).join('\\n') }}\n\nRules:\n- Return one style object for EVERY line index above.\n- font: ONLY one of \"Bebas Neue\", \"Anton\", \"Playfair Display\", \"Space Mono\". Use 2-3 fonts in total, consistently, not random per line.\n- size: integer 60-130. Short punchy lines (1-2 words) bigger, long lines smaller.\n- color: hex \"#RRGGBB\", restrained palette fitting the mood (mostly white/grey, max one accent color).\n- caption: max 150 characters, English, no hashtags inside, no emoji spam.\n- hashtags: 5-8 items, each starting with #, lowercase, relevant to genre and mood.",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": []
+        },
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        848,
+        -32
+      ],
+      "id": "12f24e79-8048-4927-9da8-e21589447bbe",
+      "name": "Style & caption"
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\n  \"styles\": [\n    { \"line\": 0, \"font\": \"Anton\", \"size\": 110, \"color\": \"#E8E8E8\" }\n  ],\n  \"caption\": \"A cold night drive through the thoughts you can't switch off.\",\n  \"hashtags\": [\"#coldwave\", \"#darkwave\", \"#newmusic\"]\n}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        976,
+        176
+      ],
+      "id": "cc094c06-5453-490b-bb92-79a5e6c2b3c6",
+      "name": "Structured Output Parser"
+    },
+    {
+      "parameters": {
+        "url": "=http://worker:8000/output/{{ $('Render').item.json.file }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1680,
+        -32
+      ],
+      "id": "de75f05b-e922-45fc-b60f-57ae2fefdb52",
+      "name": "Download clip"
+    },
+    {
+      "parameters": {
+        "resource": "video",
+        "operation": "upload",
+        "title": "={{ $('Get song').item.json.title }} – {{ $('Get song').item.json.artist }} #shorts",
+        "regionCode": "PL",
+        "categoryId": "10",
+        "options": {
+          "description": "={{ $('Style & caption').item.json.output.caption }}  \n{{ $('Style & caption').item.json.output.hashtags.join(' ') }}",
+          "privacyStatus": "private"
+        }
+      },
+      "type": "n8n-nodes-base.youTube",
+      "typeVersion": 1,
+      "position": [
+        1904,
+        -32
+      ],
+      "id": "b3185498-43aa-46b4-af41-adba9efe408b",
+      "name": "Upload to YouTube",
+      "credentials": {
+        "youTubeOAuth2Api": {
+          "id": "gezzNoaJniXDrRea",
+          "name": "YouTube account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE posts\nSET status = 'published', external_id = $2, published_at = now()\nWHERE id = $1\nRETURNING id, status, external_id;",
+        "options": {
+          "queryReplacement": "={{ [$('Create post').item.json.id, $json.uploadId ?? $json.id] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        2128,
+        -32
+      ],
+      "id": "7ac8a220-02f8-4841-ade2-ddbdfa2ea134",
+      "name": "Mark published",
+      "credentials": {
+        "postgres": {
+          "id": "wV95Gt5HtbpNQKRH",
+          "name": "Postgres account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Song ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Song ID": {
+      "main": [
+        [
+          {
+            "node": "Get song",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get song": {
+      "main": [
+        [
+          {
+            "node": "Create post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create post": {
+      "main": [
+        [
+          {
+            "node": "Pick clip",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick clip": {
+      "main": [
+        [
+          {
+            "node": "Style & caption",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render": {
+      "main": [
+        [
+          {
+            "node": "Save result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Style & caption",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Style & caption": {
+      "main": [
+        [
+          {
+            "node": "Render",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Style & caption",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save result": {
+      "main": [
+        [
+          {
+            "node": "Download clip",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download clip": {
+      "main": [
+        [
+          {
+            "node": "Upload to YouTube",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload to YouTube": {
+      "main": [
+        [
+          {
+            "node": "Mark published",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "cec6932e-67ba-4800-a01d-f483a3edfec1",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "5cdb941d977ce947e3d382874df18da1fa4ba4948db71822a5069fbda7eaf818"
+  },
+  "nodeGroups": [],
+  "id": "zflVxXpJIHHl4QCg",
+  "tags": []
+}
